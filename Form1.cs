@@ -51,7 +51,8 @@ public partial class Form1 : Form
         // init folder
         Directory.CreateDirectory(_imageDir);
         // generate test image if none
-        if (!Directory.GetFiles(_imageDir,"*.jpg").Any())
+        var imageFiles = Directory.GetFiles(_imageDir,"*.jpg"); // scan the directory once, reuse for both steps
+        if (imageFiles.Length == 0)
         {
             var testPath = Path.Combine(_imageDir,"test.jpg");
             using var bmp = new System.Drawing.Bitmap(200,200);
@@ -59,9 +60,10 @@ public partial class Form1 : Form
             g.Clear(System.Drawing.Color.LightGray);
             g.DrawString("Test", new System.Drawing.Font("Arial",20), System.Drawing.Brushes.Black,10,80);
             bmp.Save(testPath, System.Drawing.Imaging.ImageFormat.Jpeg);
+            imageFiles = Directory.GetFiles(_imageDir,"*.jpg");
         }
-        // populate list
-        foreach (var f in Directory.GetFiles(_imageDir,"*.jpg")) _listImages.Items.Add(Path.GetFileName(f));
+        // populate list in one batch (one collection update instead of one per file)
+        _listImages.Items.AddRange(Array.ConvertAll(imageFiles, Path.GetFileName));
         // engine status
         _txtStatus.Text = _engine.ProbeMessage;
         _btnDetect.Enabled = _engine.ProbeResult == 0; // enable only if S_OK

@@ -74,8 +74,12 @@ public partial class Form1 : Form
     {
         var file = _listImages.SelectedItem as string; if (file==null) return;
         var path = Path.Combine(_imageDir,file);
+        var previousImage = _currentImage;
         _currentImage = System.Drawing.Image.FromFile(path);
         _pic.Image = _currentImage;
+        // Release the previously decoded bitmap (GDI+ handle, pixels and the open file handle it holds).
+        // Done after the swap so the control never paints against a disposed image.
+        previousImage?.Dispose();
         // load tags
         var jsonPath = Path.ChangeExtension(path,".json");
         if (File.Exists(jsonPath))

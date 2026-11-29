@@ -51,7 +51,8 @@ public partial class Form1 : Form
         // init folder
         Directory.CreateDirectory(_imageDir);
         // generate test image if none
-        if (!Directory.GetFiles(_imageDir,"*.jpg").Any())
+        var imageFiles = Directory.GetFiles(_imageDir,"*.jpg"); // scan the directory once, reuse for both steps
+        if (imageFiles.Length == 0)
         {
             var testPath = Path.Combine(_imageDir,"test.jpg");
             using var bmp = new System.Drawing.Bitmap(200,200);
@@ -59,9 +60,10 @@ public partial class Form1 : Form
             g.Clear(System.Drawing.Color.LightGray);
             g.DrawString("Test", new System.Drawing.Font("Arial",20), System.Drawing.Brushes.Black,10,80);
             bmp.Save(testPath, System.Drawing.Imaging.ImageFormat.Jpeg);
+            imageFiles = Directory.GetFiles(_imageDir,"*.jpg");
         }
-        // populate list
-        foreach (var f in Directory.GetFiles(_imageDir,"*.jpg")) _listImages.Items.Add(Path.GetFileName(f));
+        // populate list in one batch (one collection update instead of one per file)
+        _listImages.Items.AddRange(Array.ConvertAll(imageFiles, Path.GetFileName));
         // engine status
         _txtStatus.Text = _engine.ProbeMessage;
         _btnDetect.Enabled = _engine.ProbeResult == 0; // enable only if S_OK
@@ -72,8 +74,12 @@ public partial class Form1 : Form
     {
         var file = _listImages.SelectedItem as string; if (file==null) return;
         var path = Path.Combine(_imageDir,file);
+        var previousImage = _currentImage;
         _currentImage = System.Drawing.Image.FromFile(path);
         _pic.Image = _currentImage;
+        // Release the previously decoded bitmap (GDI+ handle, pixels and the open file handle it holds).
+        // Done after the swap so the control never paints against a disposed image.
+        previousImage?.Dispose();
         // load tags
         var jsonPath = Path.ChangeExtension(path,".json");
         if (File.Exists(jsonPath))
@@ -101,7 +107,13 @@ public partial class Form1 : Form
         _dragging=true; _selection=Rectangle.Empty;
     }
     private void Pic_MouseDown(object s,MouseEventArgs e){ if(e.Button!=MouseButtons.Left)return; _dragStart=e.Location; _dragging=true; }
-    private void Pic_MouseMove(object s,MouseEventArgs e){ if(!_dragging)return; var cur=e.Location; _selection=Rectangle.FromLTRB(Math.Min(_dragStart.X,cur.X),Math.Min(_dragStart.Y,cur.Y),Math.Max(_dragStart.X,cur.X),Math.Max(_dragStart.Y,cur.Y)); _pic.Invalidate(); }
+    private void Pic_MouseMove(object s,MouseEventArgs e){ if(!_dragging)return; var cur=e.Location; var sel=Rectangle.FromLTRB(Math.Min(_dragStart.X,cur.X),Math.Min(_dragStart.Y,cur.Y),Math.Max(_dragStart.X,cur.X),Math.Max(_dragStart.Y,cur.Y));
+        if(sel==_selection)return; // outline unchanged, so repainting would produce identical pixels
+        if(_selection.IsEmpty){ _selection=sel; _pic.Invalidate(); return; } // no known previous outline to erase: repaint fully, as before
+        // Only the union of the previous and the new outline can change; invalidate that band (plus a 2px
+        // margin for the 1px pen) instead of the whole control, so per-move repaint work is bounded by the
+        // selection area rather than the control/picture area.
+        var dirty=Rectangle.Union(sel,_selection); _selection=sel; _pic.Invalidate(Rectangle.Inflate(dirty,2,2)); }
     private void Pic_MouseUp(object s,MouseEventArgs e){ if(e.Button!=MouseButtons.Left||!_dragging)return; _dragging=false; if(_selection.Width<5||_selection.Height<5)return; var name=Microsoft.VisualBasic.Interaction.InputBox("Enter name","Tag"); if(string.IsNullOrWhiteSpace(name))return; var file=_listImages.SelectedItem as string; if(file==null)return; var rect=_selection; // convert to image coordinates
         var imgW=_pic.Image.Width; var imgH=_pic.Image.Height; var ctrlW=_pic.Width; var ctrlH=_pic.Height; var scaleX=(float)imgW/ctrlW; var scaleY=(float)imgH/ctrlH; var imgRect=new Rectangle((int)(rect.X*scaleX),(int)(rect.Y*scaleY),(int)(rect.Width*scaleX),(int)(rect.Height*scaleY));
         _tags[file].Add(new Tag{name=name,Rect=imgRect});
